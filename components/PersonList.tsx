@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Person } from '../types';
-import { Trash2, User, UserMinus, MessageSquare, Save, X, Coffee, PlusCircle, History, Lock } from 'lucide-react';
+import { getPersonDebt, isPersonMikrop, isSameMonthYear } from '../utils/coffeeMath';
+import { Trash2, User, UserMinus, MessageSquare, Save, X, Coffee, PlusCircle, History, Calendar } from 'lucide-react';
 
 interface PersonListProps {
   people: Person[];
@@ -54,21 +55,13 @@ const PersonRow: React.FC<{
   };
 
   const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
-
-  const isPaidThisMonth = (dateStr?: string) => {
-    if (!dateStr) return false;
-    const date = new Date(dateStr);
-    return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-  };
-
-  const debt = Math.max(0, maxContribution - (person.totalPaid || 0));
+  const debt = getPersonDebt(person, maxContribution);
   // Aidat (defaultAmount) baz alınarak borç ayı hesabı
   const rawMonthsOfDebt = defaultAmount > 0 ? (debt / defaultAmount) : 0;
   const formattedDebtMonths = rawMonthsOfDebt % 1 === 0 ? rawMonthsOfDebt.toString() : rawMonthsOfDebt.toFixed(1);
-  const isPaidToday = isPaidThisMonth(person.lastPaymentDate);
-  const isMikrop = debt > 0 || !isPaidToday;
+  const isMikrop = isPersonMikrop(person, maxContribution, now);
+  const isJoinedThisMonth = isSameMonthYear(person.joinedAt, now);
+  const isNewFreshMember = isJoinedThisMonth && debt === 0 && (person.totalPaid || 0) === 0;
   const isSuperMikrop = debt >= (defaultAmount * 2);
 
   return (
@@ -90,6 +83,11 @@ const PersonRow: React.FC<{
                     {isSuperMikrop ? `MİKROP (${formattedDebtMonths} AY)` : 'MİKROP'}
                 </span>
             )}
+            {isNewFreshMember && (
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter bg-[#E9EDC9] text-[#4A5D23]">
+                    YENİ
+                </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 mt-0.5">
              <span className={`text-xs font-bold px-2 py-0.5 rounded ${!isMikrop ? 'bg-[#CCD5AE] text-[#4A5D23]' : 'bg-[#E5989B] text-[#6D3B3E]'}`}>
@@ -104,8 +102,13 @@ const PersonRow: React.FC<{
                 </span>
              )}
              {person.lastPaymentDate && (
-               <span className="text-[10px] text-theme-400 flex items-center gap-1">
+               <span className="text-[10px] text-theme-400 flex items-center gap-1" title="Son Ödeme Tarihi">
                  <History size={10} /> {new Date(person.lastPaymentDate).toLocaleDateString('tr-TR', {day:'2-digit', month:'2-digit'})}
+               </span>
+             )}
+             {person.joinedAt && (
+               <span className="text-[10px] text-theme-400 flex items-center gap-1" title="Katılım Tarihi (Borç bu tarihten sonra sayılır)">
+                 <Calendar size={10} /> {new Date(person.joinedAt).toLocaleDateString('tr-TR', {day:'2-digit', month:'2-digit'})}
                </span>
              )}
           </div>
@@ -217,19 +220,10 @@ export const PersonList: React.FC<PersonListProps> = ({ people, onAddPayment, on
   }
 
   const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
-
-  const isPaidThisMonth = (dateStr?: string) => {
-    if (!dateStr) return false;
-    const date = new Date(dateStr);
-    return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-  };
 
   const getStatus = (p: Person) => {
-      const debt = Math.max(0, maxContribution - (p.totalPaid || 0));
-      const hasPaidToday = isPaidThisMonth(p.lastPaymentDate);
-      const isMikrop = debt > 0 || !hasPaidToday;
+      const debt = getPersonDebt(p, maxContribution);
+      const isMikrop = isPersonMikrop(p, maxContribution, now);
       return { isMikrop, debt };
   };
 

@@ -7,6 +7,8 @@ export interface Person {
   note?: string;
   satisfaction?: string;
   hasLeft?: boolean; // True if the person left the fund but their payments are preserved
+  joinedAt?: string; // ISO date when the person was added to the fund
+  startingOffset?: number; // Baseline max contribution at join time so past debts don't apply
   // Legacy support for migration (optional)
   hasPaid?: boolean;
   datePaid?: string;

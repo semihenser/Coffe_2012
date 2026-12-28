@@ -6,6 +6,12 @@ import { ExpenseList } from './components/ExpenseList';
 import { QuoteDisplay } from './components/QuoteDisplay';
 import { generateMotivationMessage } from './services/geminiService';
 import { subscribeToData, saveData } from './services/storageService';
+import {
+  getMaxEffectiveContribution,
+  getPersonDebt,
+  isPersonMikrop,
+  isSameMonthYear
+} from './utils/coffeeMath';
 import { Plus, Download, Settings, Loader2, Coffee, Sparkles, Wifi, Lock, Unlock, LogOut, X, Coins, Edit3, Check } from 'lucide-react';
 
 const SETTINGS_KEY = 'office-coffee-settings';
@@ -110,19 +116,16 @@ const App: React.FC = () => {
     return (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth()) + 1;
   }, [fundStartDate]);
 
+  // Active max effective contribution (real payments + join-time exemption offset)
+  const maxEffectiveContribution = useMemo(() => {
+    return getMaxEffectiveContribution(people);
+  }, [people]);
+
   // Derived Stats
   const stats: Stats = useMemo(() => {
     const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
 
-    const isPaidThisMonth = (dateStr?: string) => {
-      if (!dateStr) return false;
-      const date = new Date(dateStr);
-      return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-    };
-
-    // Total collected is sum of all totalPaid (including those who left!)
+    // Total collected is sum of all totalPaid (real money only, including those who left!)
     const totalCollected = people.reduce((sum, p) => sum + (p.totalPaid || 0), 0);
     const totalSpent = expenses.reduce((sum, exp) => sum + exp.amount, 0);
     
@@ -130,26 +133,27 @@ const App: React.FC = () => {
     const activePeople = people.filter(p => !p.hasLeft);
 
     // Contributors for the CURRENT month among active people
-    const monthlyContributors = activePeople.filter(p => isPaidThisMonth(p.lastPaymentDate)).length;
+    const monthlyContributors = activePeople.filter(p => isSameMonthYear(p.lastPaymentDate, now)).length;
 
-    // Overall Debt relative to the top contributor among active people
-    const maxContribution = activePeople.length > 0 ? Math.max(0, ...activePeople.map(p => p.totalPaid || 0)) : 0;
+    // Mikrop count matches the exact filter shown when clicking the Mikrop card
+    const mikropCount = activePeople.filter(p => isPersonMikrop(p, maxEffectiveContribution, now)).length;
+
+    // Overall Debt relative to the top effective contributor among active people
     const totalDebt = activePeople.reduce((sum, p) => {
-        const debt = Math.max(0, maxContribution - (p.totalPaid || 0));
-        return sum + debt;
+        return sum + getPersonDebt(p, maxEffectiveContribution);
     }, 0);
 
     return {
       totalPeople: activePeople.length,
       contributorsCount: monthlyContributors,
-      zeroContributionCount: activePeople.length - monthlyContributors,
+      zeroContributionCount: mikropCount,
       totalCollected: totalCollected,
       totalSpent: totalSpent,
       totalDebt: totalDebt,
       remainingBalance: totalCollected - totalSpent,
       monthlyDue: coffeePrice
     };
-  }, [people, expenses, coffeePrice]);
+  }, [people, expenses, coffeePrice, maxEffectiveContribution]);
 
   // Handlers
   const handleLogin = (e: React.FormEvent) => {
@@ -198,10 +202,13 @@ const App: React.FC = () => {
 
     if (activeTab === 'income') {
         if (!newName.trim()) return;
+        const currentMaxEffective = getMaxEffectiveContribution(people);
         const newPerson: Person = {
             id: generateId(),
             name: newName.trim(),
-            totalPaid: 0 // New person starts with 0
+            totalPaid: 0, // New person starts with 0 real cash paid
+            joinedAt: new Date().toISOString(),
+            startingOffset: currentMaxEffective // Exempt from past contributions before joining
         };
         const updatedPeople = [...people, newPerson];
         setPeople(updatedPeople);
@@ -344,26 +351,13 @@ const App: React.FC = () => {
     setGeneratedMessage(null);
     
     const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
 
-    const isPaidThisMonth = (dateStr?: string) => {
-      if (!dateStr) return false;
-      const date = new Date(dateStr);
-      return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
-    };
-
-    const mikroplar = people.filter(p => {
-        const maxContribution = people.length > 0 ? Math.max(0, ...people.map(person => person.totalPaid || 0)) : 0;
-        const isPaidThisMonth = (dateStr?: string) => {
-            if (!dateStr) return false;
-            const now = new Date();
-            const date = new Date(dateStr);
-            return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-        };
-        return (p.totalPaid || 0) < maxContribution || !isPaidThisMonth(p.lastPaymentDate);
-    });
-    const monthlyPayers = people.filter(p => isPaidThisMonth(p.lastPaymentDate)).sort((a,b) => (b.totalPaid || 0) - (a.totalPaid || 0));
+    const activePeople = people.filter(p => !p.hasLeft);
+    const maxActiveEffective = getMaxEffectiveContribution(activePeople);
+    const mikroplar = activePeople.filter(p => isPersonMikrop(p, maxActiveEffective, now));
+    const monthlyPayers = activePeople
+      .filter(p => isSameMonthYear(p.lastPaymentDate, now))
+      .sort((a,b) => (b.totalPaid || 0) - (a.totalPaid || 0));
     
     const msg = await generateMotivationMessage(mikroplar, monthlyPayers);
     setGeneratedMessage(msg);
@@ -685,17 +679,9 @@ const App: React.FC = () => {
         {/* Content List */}
         {activeTab === 'income' ? (
             <PersonList 
-                people={(mikropFilter ? people.filter(p => {
-                    const activeMembers = people.filter(member => !member.hasLeft);
-                    const maxActiveContribution = activeMembers.length > 0 ? Math.max(0, ...activeMembers.map(person => person.totalPaid || 0)) : 0;
-                    const isPaidThisMonth = (dateStr?: string) => {
-                        if (!dateStr) return false;
-                        const now = new Date();
-                        const date = new Date(dateStr);
-                        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-                    };
-                    return (p.totalPaid || 0) < maxActiveContribution || !isPaidThisMonth(p.lastPaymentDate);
-                }) : people).filter(p => !p.hasLeft)} 
+                people={people
+                  .filter(p => !p.hasLeft)
+                  .filter(p => !mikropFilter || isPersonMikrop(p, maxEffectiveContribution))} 
                 onAddPayment={handleAddPayment} 
                 onDelete={handleDeletePerson}
                 onLeaveFund={handleLeaveFund}
@@ -703,7 +689,7 @@ const App: React.FC = () => {
                 defaultAmount={coffeePrice}
                 isAdmin={isAdmin}
                 totalFundMonths={totalFundMonths}
-                maxContribution={people.filter(p => !p.hasLeft).length > 0 ? Math.max(0, ...people.filter(p => !p.hasLeft).map(p => p.totalPaid || 0)) : 0}
+                maxContribution={maxEffectiveContribution}
             />
         ) : (
             <ExpenseList 
