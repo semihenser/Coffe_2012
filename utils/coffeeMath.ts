@@ -7,8 +7,13 @@ export const isSameMonthYear = (dateStr?: string, refDate: Date = new Date()): b
   return date.getMonth() === refDate.getMonth() && date.getFullYear() === refDate.getFullYear();
 };
 
+const toFiniteNumber = (value: unknown): number => {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : 0;
+};
+
 export const getEffectiveContribution = (person: Person): number => {
-  return (person.totalPaid || 0) + (person.startingOffset || 0);
+  return toFiniteNumber(person.totalPaid) + toFiniteNumber(person.startingOffset);
 };
 
 export const getMaxEffectiveContribution = (people: Person[]): number => {

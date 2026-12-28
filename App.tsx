@@ -76,16 +76,19 @@ const App: React.FC = () => {
     // Subscribe to Cloud Data
     setIsLoadingData(true);
     const unsubscribe = subscribeToData((dataPeople, dataExpenses, cloudSettings) => {
-      // MIGRATION LOGIC: Convert old boolean 'hasPaid' to 'totalPaid'
       const migratedPeople = dataPeople.map(p => {
-        if (p.totalPaid === undefined) {
-             return {
-                 ...p,
-                 totalPaid: p.hasPaid ? 300 : 0,
-                 lastPaymentDate: p.datePaid
-             }
-        }
-        return p;
+        const normalizedTotal = p.totalPaid === undefined
+          ? (p.hasPaid ? 300 : 0)
+          : (Number(p.totalPaid) || 0);
+        const normalizedOffset = p.startingOffset !== undefined
+          ? (Number(p.startingOffset) || 0)
+          : undefined;
+        return {
+          ...p,
+          totalPaid: normalizedTotal,
+          ...(normalizedOffset !== undefined ? { startingOffset: normalizedOffset } : {}),
+          ...(p.totalPaid === undefined && p.datePaid ? { lastPaymentDate: p.datePaid } : {})
+        };
       });
 
       setPeople(migratedPeople);
@@ -126,7 +129,7 @@ const App: React.FC = () => {
     const now = new Date();
 
     // Total collected is sum of all totalPaid (real money only, including those who left!)
-    const totalCollected = people.reduce((sum, p) => sum + (p.totalPaid || 0), 0);
+    const totalCollected = people.reduce((sum, p) => sum + (Number(p.totalPaid) || 0), 0);
     const totalSpent = expenses.reduce((sum, exp) => sum + exp.amount, 0);
     
     // Support active members calculations
@@ -244,7 +247,7 @@ const App: React.FC = () => {
           if (p.id === id) {
               return {
                   ...p,
-                  totalPaid: (p.totalPaid || 0) + amount,
+                  totalPaid: (Number(p.totalPaid) || 0) + Number(amount),
                   lastPaymentDate: new Date().toISOString()
               };
           }
@@ -303,6 +306,30 @@ const App: React.FC = () => {
     if (window.confirm('Bu kişi fondan ayrılacak olarak işaretlenecek. Ödediği eski paralar kasada kalacak ancak kendisi listeden gizlenecektir. Onaylıyor musunuz?')) {
       const updatedPeople = people.map(p => {
         if (p.id === id) return { ...p, hasLeft: true };
+        return p;
+      });
+      setPeople(updatedPeople);
+      saveData(updatedPeople, expenses, {
+        monthlyDue: coffeePrice,
+        consumption: coffeeConsumption,
+        startDate: fundStartDate
+      });
+    }
+  };
+
+  const handleResetMemberDebt = (id: string) => {
+    if (!isAdmin) return;
+    if (window.confirm('Bu kişinin geçmiş borcu sıfırlanacak ve borç bugünden itibaren saymaya başlayacaktır. Ödediği mevcut tutar kasada korunur. Onaylıyor musunuz?')) {
+      const currentMaxEffective = getMaxEffectiveContribution(people);
+      const updatedPeople = people.map(p => {
+        if (p.id === id) {
+          const paid = Number(p.totalPaid) || 0;
+          return {
+            ...p,
+            joinedAt: new Date().toISOString(),
+            startingOffset: Math.max(0, currentMaxEffective - paid)
+          };
+        }
         return p;
       });
       setPeople(updatedPeople);
@@ -685,6 +712,7 @@ const App: React.FC = () => {
                 onAddPayment={handleAddPayment} 
                 onDelete={handleDeletePerson}
                 onLeaveFund={handleLeaveFund}
+                onResetDebt={handleResetMemberDebt}
                 onRate={handleRate}
                 defaultAmount={coffeePrice}
                 isAdmin={isAdmin}

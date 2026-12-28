@@ -101,9 +101,11 @@ export const saveData = async (
     }
   }
 
+  const sanitizedData = JSON.parse(JSON.stringify(dataToSave));
+
   // A. LocalStorage'a yaz (Hız ve offline desteği için)
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizedData));
   } catch (e) {
     console.error("LocalStorage save error:", e);
   }
@@ -111,7 +113,7 @@ export const saveData = async (
   // B. Firebase'e yaz
   if (isFirebaseInitialized && db) {
     try {
-      await setDoc(doc(db, COLLECTION_NAME, DOC_ID), dataToSave);
+      await setDoc(doc(db, COLLECTION_NAME, DOC_ID), sanitizedData);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `${COLLECTION_NAME}/${DOC_ID}`);
     }

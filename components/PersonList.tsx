@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { Person } from '../types';
 import { getPersonDebt, isPersonMikrop, isSameMonthYear } from '../utils/coffeeMath';
-import { Trash2, User, UserMinus, MessageSquare, Save, X, Coffee, PlusCircle, History, Calendar } from 'lucide-react';
+import { Trash2, User, UserMinus, MessageSquare, Save, X, Coffee, PlusCircle, History, Calendar, RotateCcw } from 'lucide-react';
 
 interface PersonListProps {
   people: Person[];
   onAddPayment: (id: string, amount: number) => void;
   onDelete: (id: string) => void;
   onLeaveFund: (id: string) => void;
+  onResetDebt: (id: string) => void;
   onRate: (id: string, feedback: string) => void;
   defaultAmount: number;
   isAdmin: boolean;
@@ -22,11 +23,12 @@ const PersonRow: React.FC<{
   onAddPayment: (id: string, amount: number) => void;
   onDelete: (id: string) => void;
   onLeaveFund: (id: string) => void;
+  onResetDebt: (id: string) => void;
   onRate: (id: string, feedback: string) => void;
   isAdmin: boolean;
   totalFundMonths: number;
   maxContribution: number;
-}> = ({ person, defaultAmount, onAddPayment, onDelete, onLeaveFund, onRate, isAdmin, totalFundMonths, maxContribution }) => {
+}> = ({ person, defaultAmount, onAddPayment, onDelete, onLeaveFund, onResetDebt, onRate, isAdmin, totalFundMonths, maxContribution }) => {
   const [amount, setAmount] = useState<string>(defaultAmount.toString());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [tempFeedback, setTempFeedback] = useState("");
@@ -146,7 +148,7 @@ const PersonRow: React.FC<{
       </div>
 
       {/* Feedback */}
-      <div className="w-full md:col-span-3 relative">
+      <div className="w-full md:col-span-2 relative">
         <span className="md:hidden text-xs font-bold text-theme-400 uppercase block mb-1">Görüş:</span>
         
         {editingId === person.id ? (
@@ -180,9 +182,18 @@ const PersonRow: React.FC<{
       </div>
 
       {/* Actions (Admin Only) */}
-      <div className="w-full md:col-span-1 flex justify-end gap-1.5">
+      <div className="w-full md:col-span-2 flex justify-end gap-1">
         {isAdmin && (
             <>
+              {debt > 0 && (
+                <button
+                  onClick={() => onResetDebt(person.id)}
+                  className="p-1.5 text-theme-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                  title="Geçmiş borcu sıfırla (Bugünden başlat)"
+                >
+                  <RotateCcw size={16} />
+                </button>
+              )}
               <button
                 onClick={() => onLeaveFund(person.id)}
                 className="p-1.5 text-theme-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
@@ -204,7 +215,7 @@ const PersonRow: React.FC<{
   );
 };
 
-export const PersonList: React.FC<PersonListProps> = ({ people, onAddPayment, onDelete, onLeaveFund, onRate, defaultAmount, isAdmin, totalFundMonths, maxContribution }) => {
+export const PersonList: React.FC<PersonListProps> = ({ people, onAddPayment, onDelete, onLeaveFund, onResetDebt, onRate, defaultAmount, isAdmin, totalFundMonths, maxContribution }) => {
   if (people.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 bg-white border-2 border-dashed border-theme-200 rounded-2xl">
@@ -249,8 +260,8 @@ export const PersonList: React.FC<PersonListProps> = ({ people, onAddPayment, on
       <div className="hidden md:grid grid-cols-12 gap-4 px-6 py-4 bg-[#F9F7F5] border-b border-theme-100 text-xs font-bold uppercase tracking-widest text-theme-400">
         <div className="col-span-5">Kişi / Katkı & Borç (Ay)</div>
         <div className="col-span-3">{isAdmin ? `Ödeme Ekle (Aidat: ₺${defaultAmount})` : ''}</div>
-        <div className="col-span-3">Not / Görüş</div>
-        <div className="col-span-1 text-right">{isAdmin ? 'İşlem' : ''}</div>
+        <div className="col-span-2">Not / Görüş</div>
+        <div className="col-span-2 text-right">{isAdmin ? 'İşlem' : ''}</div>
       </div>
 
       <div>
@@ -262,6 +273,7 @@ export const PersonList: React.FC<PersonListProps> = ({ people, onAddPayment, on
                 onAddPayment={onAddPayment}
                 onDelete={onDelete}
                 onLeaveFund={onLeaveFund}
+                onResetDebt={onResetDebt}
                 onRate={onRate}
                 isAdmin={isAdmin}
                 totalFundMonths={totalFundMonths}
